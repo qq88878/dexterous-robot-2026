@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.idea/
+.vscode/
+vis_out/
+video/
+frames/
+frames2/
+frames_main/
+debug_archive/
+*.avi
+*.mp4
+*.zip
+.DS_Store
+Thumbs.db

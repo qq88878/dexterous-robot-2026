@@ -1,0 +1,131 @@
+﻿<mujoco model="dexterous_env">
+  <compiler angle="radian" autolimits="true"/>
+
+  <option timestep="0.004" gravity="0 0 -9.81"/>
+
+  <visual><global offwidth="1920" offheight="1080"/></visual>
+<worldbody>
+    <light name="light0" pos="0.8 0.3 1.2" dir="-0.4 -0.2 -1" diffuse="0.9 0.9 0.9" specular="0.3 0.3 0.3" castshadow="true"/>
+    <light name="light1" pos="-0.5 -0.5 1.0" dir="0.3 0.3 -1" diffuse="0.5 0.5 0.5"/>
+
+    <!-- ============ 桌面：中心在 (0.3, 0)，顶面高度 z = 0.37 ============ -->
+    <geom name="table" type="box" pos="0.3 0 0.35" size="0.45 0.30 0.02" rgba="0.55 0.5 0.45 1" friction="0.8 0.2 0.5"/>
+
+    <!-- ============ 机械臂：6 自由度 + 两指夹爪（全部 position 控制） ============
+         构型参考 UR5 风格：pan -> shoulder -> elbow -> wrist_pitch -> wrist_roll -> gripper
+         学习点：body 层级 = 运动学链；每个 hinge 关节一个自由度 -->
+    <body name="arm_base" pos="0.0 0.0 0.47">
+      <geom name="base_geom" type="box" pos="0 0 -0.03" size="0.06 0.06 0.03" rgba="0.3 0.3 0.35 1"/>
+      <!-- armature 说明: 机械臂竖直姿态时 pan 绕 z 轴惯量极小(~2.8e-4 kg·m2),
+           kp=50 在 dt=0.004 下离散积分失稳 → QACC 爆炸(根因),
+           加 armature 补关节惯量后数值稳定 -->
+      <joint name="j_pan" type="hinge" axis="0 0 1" range="-2.5 2.5" damping="0.5" armature="0.1"/>
+
+      <body name="link_shoulder" pos="0 0 0.03">
+        <geom name="shoulder_geom" type="capsule" fromto="0 0 0  0 0 0.12" size="0.035" rgba="0.6 0.6 0.65 1"/>
+        <joint name="j_shoulder" type="hinge" axis="0 1 0" range="-2.2 1.5" damping="0.5" armature="0.1"/>
+
+        <body name="link_upper" pos="0 0 0.12">
+          <geom name="upper_geom" type="capsule" fromto="0 0 0  0 0 0.18" size="0.03" rgba="0.55 0.55 0.6 1"/>
+          <joint name="j_elbow" type="hinge" axis="0 1 0" range="-2.2 1.5" damping="0.5" armature="0.1"/>
+
+          <body name="link_fore" pos="0 0 0.18">
+            <geom name="fore_geom" type="capsule" fromto="0 0 0  0 0 0.16" size="0.025" rgba="0.5 0.5 0.55 1"/>
+            <joint name="j_wrist_pitch" type="hinge" axis="0 1 0" range="-1.5 1.5" damping="0.3" armature="0.1"/>
+
+            <body name="link_wrist" pos="0 0 0.16">
+              <geom name="wrist_geom" type="capsule" fromto="0 0 0  0 0 0.06" size="0.018" rgba="0.45 0.45 0.5 1"/>
+              <joint name="j_wrist_roll" type="hinge" axis="1 0 0" range="-3.0 3.0" damping="0.2" armature="0.1"/>
+
+              <body name="gripper_base" pos="0 0 0.06">
+                <!-- 末端参考点: 手指中部高度 = 抓取中心 (IK 目标)
+                     2026-10-27 三指重构: 120°三指 slide 径向向中心。
+                     三点夹持 -> 球受力平衡不顶起(两指平行夹球球面顶手指被顶3cm
+                     只夹球顶吊球掉); cube 三面夹持比两指更稳; 比赛"灵巧手"形态加分
+                     无euler布局(盒沿竖直轴): body pos 半径0.028 -> 盒内面0.020
+                     刚好贴物体半宽0.02; 预夹(open 0.571)slide+0.0063 -> 内面0.026
+                     6mm间隙; 闭合slide-0.012 -> 内面0.008 压入12mm -->
+                <site name="tip" pos="0 0 0.012" size="0.005" rgba="1 0.5 0 1"/>
+                <!-- 指0: +y 方向, slide axis (0,1,0): qpos负=向中心(闭合), 正=张开 -->
+                <!-- 三指120°布局(手指半径0.036 宽0.04): 张开内面0.036距物16mm
+                     微降不碰物; 闭合内面0.004压入16mm力大; 闭合弧距0.0503>宽0.04
+                     手指不重叠; 指间缝隙0.0103<球径0.04 球被环抱不挤出 -->
+                <body name="finger_0" pos="0 0.036 0">
+                  <geom name="finger0_geom" type="box" pos="0 0 0.012" size="0.02 0.008 0.04" rgba="0.8 0.8 0.2 1"/>
+                  <joint name="j_finger_0" type="slide" axis="0 1 0" range="-0.012 0.02" damping="0.3" armature="0.05"/>
+                </body>
+                <!-- 指1: 210° 方向, axis=远离中心(-0.866,-0.5): qpos正=张开 -->
+                <body name="finger_1" pos="-0.0312 -0.018 0">
+                  <geom name="finger1_geom" type="box" pos="0 0 0.012" size="0.02 0.008 0.04" rgba="0.8 0.8 0.2 1"/>
+                  <joint name="j_finger_1" type="slide" axis="-0.866 -0.5 0" range="-0.012 0.02" damping="0.3" armature="0.05"/>
+                </body>
+                <!-- 指2: 330° 方向, axis=远离中心(0.866,-0.5) -->
+                <body name="finger_2" pos="0.0312 -0.018 0">
+                  <geom name="finger2_geom" type="box" pos="0 0 0.012" size="0.02 0.008 0.04" rgba="0.8 0.8 0.2 1"/>
+                  <joint name="j_finger_2" type="slide" axis="0.866 -0.5 0" range="-0.012 0.02" damping="0.3" armature="0.05"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+
+    <!-- ============ 三类物体：颜色即类别（freejoint = 可被推动/拿起） ============
+         底面都放在桌面顶面 z=0.37 上；物体尺寸控制在 0.036~0.04 之间，夹爪才夹得住 -->
+    <body name="obj_cube" pos="0.28 0.18 0.39">
+      <freejoint/>
+      <geom name="cube_geom" type="box" size="0.02 0.02 0.02" rgba="0.9 0.15 0.15 1" friction="1.2 0.1 0.01"/>
+    </body>
+    <body name="obj_sphere" pos="0.38 0.16 0.39">
+      <joint name="j_sphere" type="free" damping="0.08"/>
+      <geom name="sphere_geom" type="sphere" size="0.02" rgba="0.15 0.8 0.2 1" friction="2.5 0.1 0.01" density="3000"/>
+    </body>
+    <body name="obj_pedestal" pos="0.60 0.40 0.375">
+      <!-- 环形托盘(两半环): 球放在环上(球底0.38, 球心0.40)。
+           手指从 y=0 通道(手指y范围±0.022 < 环y±0.035)穿过夹球,
+           球被环托住不滚不顶(平放桌面时手指底铲球顶起tip 3cm 只夹球顶吊球掉)。
+           环是长条(x方向0.1), 球不会沿x滚落 -->
+      <freejoint/>
+      <geom name="pedestal_geom" type="box" pos="0 0.035 0" size="0.05 0.015 0.005" rgba="0.55 0.55 0.6 1" friction="2.0 0.2 0.01"/>
+      <geom name="pedestal2_geom" type="box" pos="0 -0.035 0" size="0.05 0.015 0.005" rgba="0.55 0.55 0.6 1" friction="2.0 0.2 0.01"/>
+    </body>
+    <body name="obj_cylinder" pos="0.22 -0.18 0.39">
+      <freejoint/>
+      <geom name="cyl_geom" type="cylinder" size="0.018 0.02" rgba="0.15 0.2 0.9 1" friction="1.2 0.1 0.01"/>
+    </body>
+
+    <!-- ============ 分类区：三个彩色目标区，贴桌面（颜色对应物体类别） ============
+         位置移到机械臂可达区(实测只位置约束残差<0.002):
+         x∈[0.25,0.45] y∈[-0.20,0.20] 处手臂可精确到位;
+         原 (0.2,-0.26) 在工作空间边缘(关节顶限位, 放下段残差 7cm, 落点偏/甩飞) -->
+    <geom name="zone_cube"     type="box" pos="0.25 -0.15 0.3705" size="0.03 0.03 0.001" rgba="0.9 0.15 0.15 1"/>
+    <geom name="zone_sphere"   type="box" pos="0.35  0.00 0.3705" size="0.03 0.03 0.001" rgba="0.15 0.8 0.2 1"/>
+    <geom name="zone_cylinder" type="box" pos="0.45  0.15 0.3705" size="0.03 0.03 0.001" rgba="0.15 0.2 0.9 1"/>
+
+    <!-- ============ 固定相机：桌面正上方竖直俯视（视角不满意就改 euler） ============ -->
+    <camera name="cam_top" pos="0.3 0 1.2" euler="0 0 0" fovy="55"/>
+  </worldbody>
+
+  <!-- ============ 执行器：全部 position 控制（控制目标 = 关节角/开度） ============
+       kp/kv 调参记录: 初始 kp150/kv8 欠阻尼, 整臂振荡甩飞物体;
+       改为 kp50/kv16 附近临界阻尼, 慢速移动稳定 -->
+  <actuator>
+    <!-- position + 脚本层重力前馈(-qfrc_bias): 抵消重力稳态下垂, 到位精度 mm 级 -->
+    <position joint="j_pan"          kp="100" kv="30" ctrllimited="true" ctrlrange="-2.5 2.5"/>
+    <position joint="j_shoulder"     kp="200" kv="50" ctrllimited="true" ctrlrange="-2.2 1.5"/>
+    <position joint="j_elbow"        kp="200" kv="50" ctrllimited="true" ctrlrange="-2.2 1.5"/>
+    <position joint="j_wrist_pitch"  kp="100" kv="25" ctrllimited="true" ctrlrange="-1.5 1.5"/>
+    <position joint="j_wrist_roll"   kp="50"  kv="12" ctrllimited="true" ctrlrange="-3.0 3.0"/>
+    <!-- 手指: kp 2000 抗外力(物体惯性顶开 slide 导致夹持失效)
+         搬运时物体倾覆会推开手指(slide 实测被顶到 -0.035 超限), 高刚度锁住夹持;
+         压入 1mm = 2N/指, 摩擦 2*0.8*2N >> 物体重力 0.63N -->
+    <!-- 手指: kp 4000 抗外力 + 增强夹持力(球面接触力小, 2000 时 sphere 仅 9N
+         抬升滑落; 4000 -> 力翻倍, 摩擦 2*0.8*18N >> 球重) -->
+    <position joint="j_finger_0"     kp="4000" kv="10" ctrllimited="true" ctrlrange="-0.012 0.02"/>
+    <position joint="j_finger_1"     kp="4000" kv="10" ctrllimited="true" ctrlrange="-0.012 0.02"/>
+    <position joint="j_finger_2"     kp="4000" kv="10" ctrllimited="true" ctrlrange="-0.012 0.02"/>
+  </actuator>
+</mujoco>
+
+

@@ -1,0 +1,4 @@
+mujoco>=3.12,<4
+numpy>=1.26
+opencv-python>=4.9
+matplotlib>=3.8
